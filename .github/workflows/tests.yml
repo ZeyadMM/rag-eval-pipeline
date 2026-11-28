@@ -1,0 +1,13 @@
+name: tests
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      # Light deps only: the tests don't load any ML models.
+      - run: pip install numpy rank_bm25 pytest fastapi pydantic httpx
+      - run: pytest -q
