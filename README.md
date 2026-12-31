@@ -27,8 +27,9 @@ flowchart LR
 | `rag_engine.py` | Chunking, hybrid retrieval, query expansion, RRF, re-ranking, incremental ingestion |
 | `evaluator.py` | Faithfulness (NLI), answer relevance, context precision |
 | `main.py` | FastAPI app, SSE streaming, LLM providers (mock / OpenAI) |
-| `tests/` | Model-free unit tests (chunking, RRF, claim splitting, mock behaviour) |
+| `tests/` | Model-free unit tests (chunking, RRF, claim splitting, mock behaviour, benchmark metrics and labels) |
 | `scripts/smoke_test.py` | End-to-end check of the faithfulness metric against a running server |
+| `benchmark/` | Labelled questions and a script that measures recall@k and MRR for each retrieval stage |
 
 ## Quickstart
 
@@ -59,6 +60,16 @@ Run tests: `pip install -r requirements-dev.txt && pytest` (no model downloads n
 
 With the server running, `python scripts/smoke_test.py` checks end to end that a supported claim scores high on faithfulness and an unsupported one scores low.
 
+## Retrieval benchmark
+
+48 labelled questions over 24 real documents (656 chunks). Half use the document's own words and half are paraphrased. [How it works](benchmark/README.md).
+
+| System | Recall@3, all | Recall@3, keyword | Recall@3, paraphrased | MRR@10 |
+|---|---|---|---|---|
+| BM25 baseline | 0.65 | 1.00 | 0.29 | 0.58 |
+
+BM25 finds every keyword question but fewer than a third of the paraphrased ones. That gap is what dense search and re-ranking have to close. To measure them, run `python benchmark/run_benchmark.py` or start the *retrieval benchmark* workflow in the Actions tab.
+
 ## Design decisions
 
 - **Hybrid retrieval**: dense vectors catch meaning and synonyms; BM25 catches exact IDs and rare terms. Zero-score BM25 results are dropped so non-matches don't earn fusion credit.
@@ -76,13 +87,14 @@ With the server running, `python scripts/smoke_test.py` checks end to end that a
 2. **Query "rewriting" is rule-based**: a few hardcoded keyword expansions tuned to the demo corpus plus a stopword-stripped query. It is not LLM-based rewriting or HyDE.
 3. **Metrics are heuristics.** Faithfulness is NLI-based (each claim checked against each chunk; best chunk counts). Answer relevance (MiniLM cosine + keyword overlap) and the no-ground-truth context precision (rank-weighted cosine) are proxies, not RAGAS, and are uncalibrated (0.4-0.7 is typical for relevant pairs). Context precision is only "real" if you pass `ground_truth_contexts`.
 4. **In-memory index.** Restarting loses all documents; the demo corpus is re-indexed at startup. A vector database is the next step for persistence and scale.
-5. **No benchmark yet.** There is no labelled question/answer set, so I haven't measured retrieval quality (recall@k, MRR) or tuned parameters.
+5. **The retrieval benchmark is small.** 48 questions can show large differences between systems, not small ones. Chunk size, `top_k` and the RRF constant are still untuned defaults.
 6. **No auth or rate limiting**, and CORS defaults to localhost (override with `ALLOWED_ORIGINS`).
 7. **Single process.** BM25 is rebuilt in full on each ingestion (cheap for small corpora, not for millions of chunks).
 
 ## Roadmap
 
-- [ ] Small labelled eval set + recall@k / MRR script
+- [x] Small labelled eval set + recall@k / MRR script
+- [ ] Publish the dense, hybrid and re-ranking results, then tune chunk size
 - [ ] LLM-based query rewriting, compared against the rule-based version
 - [ ] Persistent vector store (Qdrant / pgvector)
 - [ ] Embedding cache, auth, rate limiting
