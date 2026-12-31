@@ -1,0 +1,40 @@
+name: retrieval benchmark
+# Runs by itself on pull requests that touch retrieval. You can also start it by hand:
+# Actions tab -> "retrieval benchmark" -> Run workflow.
+# The results appear on the run's summary page and as a download.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "rag_engine.py"
+      - "benchmark/**"
+      - ".github/workflows/benchmark.yml"
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # 200 is the API default. 120 checks whether long chunks are being cut off
+        # by the embedding model's token limit.
+        chunk_size: [200, 120]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: hf-minilm-msmarco-v1
+      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install -r requirements.txt
+      - run: python benchmark/run_benchmark.py --chunk-size ${{ matrix.chunk_size }}
+      - run: cat benchmark/results/results.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-results-${{ matrix.chunk_size }}-words
+          path: benchmark/results/results.*
